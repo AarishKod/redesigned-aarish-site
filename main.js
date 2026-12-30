@@ -3,8 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
-import { FontLoader } from 'three/addons/loaders/FontLoader.js';
-import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -58,18 +56,6 @@ function resolveFov(spec, aspect) {
     return THREE.MathUtils.clamp(v, spec.min, spec.max);
 }
 
-// Where the swing from side view to rear view starts and finishes, in world z.
-// Ends short of TRACK_END because damping means carZ only ever approaches it.
-const ARRIVE_START = 5;
-const ARRIVE_END = 40;
-
-// Finale (station 3): the camera settles directly behind the car with the car
-// centred, and the "NUImpact" 3D sign is revealed to the car's left.
-const FINALE_START = 90;
-const FINALE_END = 116;
-// The finale camera is placed along the car's OWN heading, not the world z axis,
-// so the rear faces us dead-on and no flank shows. FORWARD is the unit heading.
-const FORWARD = TRACK_DIR.clone().normalize();
 // --- view profiles ---------------------------------------------------------
 // Pure camera framing: swapping one costs nothing, so these are re-selected on
 // resize. Anything baked into GPU state lives in TIER instead, further down.
@@ -77,6 +63,8 @@ const FORWARD = TRACK_DIR.clone().normalize();
 // Offsets are RELATIVE TO THE CAR. Keeping them relative is what holds the
 // framing distance constant — absolute x would let the gap grow as the car
 // drifts laterally down the angled track.
+const STATION_OFF = new THREE.Vector3(8, 5, -12);
+
 const VIEW_DESKTOP = {
     id: 'desktop',
     fov: { mode: 'vertical', deg: 35 },
@@ -84,22 +72,8 @@ const VIEW_DESKTOP = {
     heroPos: new THREE.Vector3(2.5, 6, -10),
     heroTgt: new THREE.Vector3(2.5, 0.75, 0),
 
-    // y is 5 and z carries a -2 that used to be applied inline in the loop:
-    // the lerped offset y was computed and then thrown away in favour of a
-    // literal 5, and `lerp(a, b, t) - 2 === lerp(a - 2, b - 2, t)`. Folding
-    // both in here is algebraically identical and makes the constants honest.
-    sideOff: new THREE.Vector3(8, 5, -12),
-    sideAim: new THREE.Vector3(-7, 0.75, 0),
-    rearOff: new THREE.Vector3(0, 5, -11),
-    rearAim: new THREE.Vector3(-3, 0.75, 0),
-
-    finaleDist: 14,              // how far behind the car the camera sits
-    finaleHeight: 7,             // camera elevation at the finale
-    finaleAimY: 0.9,             // look at the car's mid-height, so it's centred
-
-    signOffset: new THREE.Vector3(5, 0, 5),
-    signShadow: true,            // stands on the ground, so the shadow anchors it
-    cardMode: 'ground',
+    stationOff: STATION_OFF.clone(),
+    stationAim: new THREE.Vector3(-5.6, -0.35, 0),
 
     heroHeading: HERO_HEADING,   // car turned toward the viewer at the hero
     introYaw: INTRO_YAW,
@@ -108,73 +82,19 @@ const VIEW_DESKTOP = {
     introLift: 1.2,
 };
 
-// Solved against the model's measured bounding box (L 4.642 x W 2.027 x
-// H 1.418, centred on x) so the car's silhouette lands inside the CSS band at
-// every stop, on aspects from 0.45 to 0.53. The aims sit at x = 0, i.e. ON the
-// car, which is what centres it — desktop deliberately aims to one side to
-// leave room for text, and that is exactly what breaks in portrait.
-//
-// Less flank than desktop, not more: in a narrow frame a rear-on car is
-// narrower and can therefore sit closer and read bigger.
-// Stations 1 and 2 share the FINALE's pose, so the camera is square-on to the
-// car's rear there and does not move from station 1 all the way through the
-// finale. Hoisted and referenced twice rather than typed twice: if the two
-// drifted apart the finale swing would stop being a no-op and the camera would
-// lurch at carZ 90.
-const P_FIN_DIST = 11.88, P_FIN_HEIGHT = 5.57, P_FIN_AIM_Y = 1.48;
-const P_REAR_OFF = new THREE.Vector3(
-    -FORWARD.x * P_FIN_DIST, P_FIN_HEIGHT, -FORWARD.z * P_FIN_DIST);
-const P_REAR_AIM = new THREE.Vector3(0, P_FIN_AIM_Y, 0);
+// The portrait hero sits directly behind the car.
+const FORWARD = TRACK_DIR.clone().normalize();
 
 const VIEW_PORTRAIT = {
     id: 'portrait',
     fov: { mode: 'horizontal', deg: 28, min: 40, max: 62 },
 
-    // The hero and the transitional side shot both reuse the station pose, so
-    // on mobile the camera holds one angle on the car from the very first
-    // frame to the finale: every blend in the loop lerps between equal values.
-    // The car sits at the origin at the hero, so its absolute pose is simply
-    // the station offset and aim.
-    heroPos: P_REAR_OFF.clone(),
-    heroTgt: P_REAR_AIM.clone(),
-    sideOff: P_REAR_OFF.clone(),
-    sideAim: P_REAR_AIM.clone(),
+    heroPos: new THREE.Vector3(-FORWARD.x * 11.88, 5.57, -FORWARD.z * 11.88),
+    heroTgt: new THREE.Vector3(0, 1.48, 0),
 
-    // Derived from the finale, which is what makes stations 1, 2 and 3 share
-    // one pose. The old value pointed straight down WORLD -z while the car
-    // drives down a track angled by DRIVE_HEADING, so the camera sat 10.2 deg
-    // off the car's own axis — that was the sliver of flank on show.
-    rearOff: P_REAR_OFF.clone(),
-    rearAim: P_REAR_AIM.clone(),
+    stationOff: STATION_OFF.clone(),
+    stationAim: new THREE.Vector3(-0.25, 1.05, 0),
 
-    finaleDist: P_FIN_DIST,
-    finaleHeight: P_FIN_HEIGHT,
-    finaleAimY: P_FIN_AIM_Y,     // above the car's mid-height, which pushes the
-                                 // car low and clears room for the sign above
-
-    // On the view axis BEYOND the car and lifted into a gantry. The finale
-    // camera looks DOWN, so a more distant object at the same height appears
-    // higher in frame — which is what gets the sign above the car without
-    // moving the camera. The desktop placement is 5.8 units to the car's RIGHT
-    // (the old comment claimed left), which lands at NDC x 1.29 in portrait.
-    // y calibrated in-page: at 2.50 the sign's cap collided with the HTML
-    // "What's Next?" headline (measured gap -0.001 of viewport height).
-    signOffset: new THREE.Vector3(-1.05, 1.90, 5.82),
-
-    // Airborne, so there is nothing for a shadow to sit on: a 6.6-unit-wide
-    // text lifted clear of the ground casts a soft smear that reaches the
-    // frame edge and reads as a smudge rather than as signage.
-    signShadow: false,
-
-    // A PlaneGeometry(7,4) lying flat is seen at a ~19 deg grazing angle: its
-    // 4 units of depth foreshorten to 1.3 against 7 of width, a 5.6:1
-    // letterbox of body text overlapping both car and sign. The copy lives in
-    // #whatsnext as real HTML instead.
-    cardMode: 'off',
-
-    // The car already faces down the track at the hero, and the intro adds no
-    // yaw, so together with the shared camera pose above nothing about the
-    // car's angle on screen changes from load to the finale.
     heroHeading: DRIVE_HEADING,
     introYaw: 0,
 
@@ -218,10 +138,10 @@ const HAZARDS = ['Object_544', 'Object_510', 'Object_512'];
 // module scope
 // One entry per STATIONS index. null = always-visible hero, no reveal needed.
 const stationEls = [
-    null,                                   // 0 — hero, always visible
-    document.querySelector('#munichre'),    // 1
-    document.querySelector('#northeastern'),// 2
-    document.querySelector('#whatsnext'),   // 3
+    null,                                    // 0 — hero, always visible
+    document.querySelector('#capitalone'),   // 1
+    document.querySelector('#munichre'),     // 2
+    document.querySelector('#northeastern'), // 3
 ];
 // Half the station spacing, so the reveal windows tile the track exactly: one
 // station lit at a time, no gap and no overlap. At 12 a station went dark
@@ -316,14 +236,12 @@ const INTRO_MS = 1600;
 // narrower frame.
 let introStart = null;
 
-// LoadingManager.onProgress reports ITEM COUNTS, not bytes — with three assets
-// the bar would step 0 -> 33 -> 66 -> 100 and sit frozen in between. So the
+// LoadingManager.onProgress reports ITEM COUNTS, not bytes, so the
 // percentage is driven from each loader's own xhr bytes, weighted by nominal
 // file size, and the manager is used only to orchestrate the reveal.
 const ASSETS = {
     car: { weight: 3559080, p: 0 },
     hdri: { weight: 1632708, p: 0 },
-    font: { weight: 109250, p: 0 },
 };
 const WEIGHT_TOTAL = Object.values(ASSETS).reduce((sum, a) => sum + a.weight, 0);
 
@@ -645,181 +563,13 @@ function loadBuilding(path, { x = 0, z = 0, rotY = 0, scale = 0.1 } = {}) {
 // loadBuilding('models/nassau_hall.glb', { x: -12, z: 40, rotY: Math.PI / 2 });
 
 // ---------------------------------------------------------------------------
-// "NUImpact" 3D sign (finale)
-// ---------------------------------------------------------------------------
-
-// Anchored to the car's final target position. The car settles at STATIONS[3]
-// on the angled track, so its resting x is derived the same way carX is.
-const FINALE_CAR_X = TRACK_END * TRACK_LATERAL;
-const FINALE_CAR_Z = TRACK_END;
-
-// Both props are built inside async loader callbacks, so without module-level
-// handles a profile swap physically could not move them.
-let signMesh = null;
-let cardGroup = null;
-
-function applyFinaleProps(view) {
-    if (signMesh) {
-        signMesh.position.set(
-            FINALE_CAR_X + view.signOffset.x,
-            view.signOffset.y,
-            FINALE_CAR_Z + view.signOffset.z);
-        signMesh.castShadow = view.signShadow;
-    }
-    if (cardGroup) cardGroup.visible = view.cardMode !== 'off';
-}
-
-new FontLoader(manager).load(
-    '/fonts/Switzer_Black.json',
-    (font) => {
-        const geo = new TextGeometry('NUImpact', {
-            font,
-            size: 1,
-            depth: 0.6,
-            curveSegments: 8,
-            bevelEnabled: true,
-            bevelThickness: 0.08,
-            bevelSize: 0.05,
-            bevelSegments: 2,
-        });
-        // Centre horizontally (x) and in depth (z) only. Leave y untouched:
-        // TextGeometry's baseline is already at y = 0, so at position y = 0 the
-        // letters sit on the ground and the 'p' descender hangs just below it.
-        geo.computeBoundingBox();
-        const bb = geo.boundingBox;
-        geo.translate(
-            -(bb.max.x + bb.min.x) / 2,
-            0,
-            -(bb.max.z + bb.min.z) / 2
-        );
-
-        const mat = new THREE.MeshStandardMaterial({
-            color: 0xd0021b,        // --taillight
-            // Faded in on approach by the render loop. Lifting the sign for
-            // portrait put it above the horizon, where it was legible as a
-            // pink smudge behind the nav from two stations away.
-            transparent: true,
-            opacity: 0,
-            // metalness: 0.1,
-            // roughness: 0.5,
-        });
-
-        const sign = new THREE.Mesh(geo, mat);
-
-        // Face the finale camera, aligned to the car's heading like the card.
-        // Placement comes from the view profile: desktop sets it beside the
-        // car, portrait puts it on the view axis beyond the car and lifted.
-        sign.rotation.y = Math.PI + DRIVE_HEADING;
-        signMesh = sign;
-        applyFinaleProps(VIEW);
-
-        scene.add(sign);
-    },
-    trackBytes('font'),
-    (err) => console.error('Font failed to load:', err)
-);
-
-// ---------------------------------------------------------------------------
-// NUImpact info card (finale)
-// ---------------------------------------------------------------------------
-
-// A flat, camera-facing panel drawn on a canvas — the title and blurb are baked
-// into a texture rather than built as geometry, which is cheap and crisp.
-function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
-    const words = text.split(' ');
-    let line = '';
-    for (const word of words) {
-        const test = line ? line + ' ' + word : word;
-        if (ctx.measureText(test).width > maxWidth && line) {
-            ctx.fillText(line, x, y);
-            line = word;
-            y += lineHeight;
-        } else {
-            line = test;
-        }
-    }
-    ctx.fillText(line, x, y);
-}
-
-function makeInfoCard(title, body) {
-    const W = 1024, H = 586;             // matches the 7 : 4 ground-plane ratio
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
-    const pad = 28;
-
-    // paper panel with a hairline border
-    ctx.fillStyle = '#FCFBF8';
-    ctx.strokeStyle = 'rgba(43,41,38,0.12)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 40);
-    ctx.fill();
-    ctx.stroke();
-
-    // red accent bar (the one place red appears, matching the site)
-    ctx.fillStyle = '#D0021B';
-    ctx.beginPath();
-    ctx.roundRect(pad + 56, pad + 60, 96, 12, 6);
-    ctx.fill();
-
-    // title
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#2B2926';
-    ctx.font = '700 72px Switzer, sans-serif';
-    ctx.fillText(title, pad + 54, pad + 108);
-
-    // body, wrapped
-    ctx.fillStyle = '#5b564e';
-    ctx.font = '400 42px Switzer, sans-serif';
-    wrapText(ctx, body, pad + 56, pad + 226, W - (pad + 56) * 2, 56);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-
-    const card = new THREE.Mesh(
-        new THREE.PlaneGeometry(7, 4),
-        new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
-    );
-    // Lay the panel flat on the ground, texture facing up.
-    card.rotation.x = -Math.PI / 2;
-
-    // A parent group handles the in-plane orientation: spinning about Y keeps the
-    // panel flat while turning the text to read right-side up from the finale
-    // camera (+Math.PI flips the near/far edge) and aligning it to the car's heading.
-    cardGroup = new THREE.Group();
-    cardGroup.add(card);
-    cardGroup.rotation.y = Math.PI + DRIVE_HEADING;
-    // Sit just in front of the NUImpact text — toward the camera along −FORWARD —
-    // a hair above the ground plane to avoid z-fighting.
-    cardGroup.position.set(
-        FINALE_CAR_X + 5 - FORWARD.x * 4,
-        0.02,
-        FINALE_CAR_Z - FORWARD.z * 4 + 5
-    );
-    scene.add(cardGroup);
-}
-
-// Guarded at TIER level so the 1024x586 canvas and its texture upload never
-// happen on a phone. The copy lives in #whatsnext as HTML there instead.
-if (TIER !== 'mobile') {
-    makeInfoCard(
-        'Rotational Associate',
-        "Northeastern's student-run impact investing VC fund with $600k AUM"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // Console helpers
 // ---------------------------------------------------------------------------
 
 // Framing calibration. The portrait numbers are solved against the model's
 // measured bounding box, but the last few percent is a judgement call that
 // needs to be made on a real device — and edit-reload per pass is unworkable.
-//     setView({ finaleAimY: 1.6 })
-//     setView({ signOffset: [-1.05, 1.1, 5.82] })
+//     setView({ stationAim: [0, 1.6, 0] })
 //
 // Vectors are taken as plain arrays on purpose: exposing THREE on window would
 // defeat tree-shaking and pull the whole library into the bundle (+136 kB).
@@ -845,7 +595,7 @@ window.screenBox = (obj) => {
     }
     return { top, bot, left, right };
 };
-window.parts = () => ({ car, sign: signMesh, card: cardGroup });
+window.parts = () => ({ car });
 
 // with the building loaded
 
@@ -907,7 +657,6 @@ function applyViewport(force = false) {
     if (key !== viewKey || force) {
         viewKey = key;
         VIEW = pickView(w, h);
-        applyFinaleProps(VIEW);
     }
 
     // Gated: setPixelRatio reallocates the drawing buffer.
@@ -987,10 +736,6 @@ let prevTime = 0;
 
 const _pos = new THREE.Vector3();   // scratch vectors, reused each frame
 const _tgt = new THREE.Vector3();
-const _off = new THREE.Vector3();
-const _aim = new THREE.Vector3();
-const _fpos = new THREE.Vector3();  // finale camera pose
-const _ftgt = new THREE.Vector3();
 
 
 
@@ -1035,20 +780,8 @@ function animate(time) {
     const spin = THREE.MathUtils.clamp(travelled, -maxThisFrame, maxThisFrame);
     wheels.forEach(w => w.rotation.x += spin / w.userData.radius);
 
-    // --- blend factors ---
-    // blend:  hero pose → chase, over the first BLEND_DIST units.
-    // arrive: side view → directly behind, as the car nears the building.
+    // Ease from the hero pose to the station view.
     const blend = THREE.MathUtils.smoothstep(carZ, 0, BLEND_DIST);
-    const arrive = THREE.MathUtils.smoothstep(carZ, ARRIVE_START, ARRIVE_END);
-    // finale: swing from rear-chase to the centred showcase view at station 3.
-    const finale = THREE.MathUtils.smoothstep(carZ, FINALE_START, FINALE_END);
-
-    // The sign is meant to be REVEALED at the finale, so it fades in slightly
-    // ahead of the camera move rather than sitting on the horizon throughout.
-    if (signMesh) {
-        signMesh.material.opacity = THREE.MathUtils.smoothstep(carZ, 78, 102);
-        signMesh.visible = signMesh.material.opacity > 0.002;
-    }
 
     // --- car: straight line along the angled track, nose following it ---
     if (car) {
@@ -1066,25 +799,11 @@ function animate(time) {
     // --- camera ---
     // Offsets are relative to the car, so the framing distance stays constant
     // however far the car drifts laterally.
-    _off.lerpVectors(VIEW.sideOff, VIEW.rearOff, arrive);
-    _aim.lerpVectors(VIEW.sideAim, VIEW.rearAim, arrive);
-
-    // _off.y is honoured now; it used to be computed and then discarded in
-    // favour of a literal 5, and the -2 on z is folded into the constants.
-    _pos.set(carX + _off.x, _off.y, carZ + _off.z);
+    _pos.set(carX, 0, carZ).add(VIEW.stationOff);
     _pos.lerpVectors(VIEW.heroPos, _pos, blend);
 
-    _tgt.set(carX + _aim.x, _aim.y, carZ + _aim.z);
+    _tgt.set(carX, 0, carZ).add(VIEW.stationAim);
     _tgt.lerpVectors(VIEW.heroTgt, _tgt, blend);
-
-    // finale: swing to a square-on view of the car's back. Positioning the
-    // camera along the car's heading (rather than the world z axis) keeps the
-    // rear dead-centre, so neither flank is visible.
-    _fpos.set(carX - FORWARD.x * VIEW.finaleDist, VIEW.finaleHeight,
-        carZ - FORWARD.z * VIEW.finaleDist);
-    _ftgt.set(carX, VIEW.finaleAimY, carZ);
-    _pos.lerp(_fpos, finale);
-    _tgt.lerp(_ftgt, finale);
 
     camera.position.copy(_pos);
     camera.lookAt(_tgt);

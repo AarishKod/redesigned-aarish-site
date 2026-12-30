@@ -322,29 +322,16 @@ body {
     /* justify-content: space-between; */
 }
 
-#munichre {
+#munichre,
+#northeastern,
+#capitalone {
     padding-left: 40vw;
 }
 
-#northeastern {
-    padding-left: 40vw;
-}
-
-#whatsnext {
-    justify-content: flex-start;
-    align-items: center;
-    max-width: none;
-    padding: 12vh 8vw 0;
-}
-
-.whatsnext-title {
-    font-family: inherit;
-    font-weight: 900;
-    font-size: clamp(2.5rem, 3vw, 5rem);
-    line-height: 0.95;
-    letter-spacing: -0.03em;
-    color: var(--graphite);
-    margin: 0;
+#capitalone .profile {
+    background-color: rgb(12.2% 12.5% 13.3%);
+    object-fit: contain;
+    padding: clamp(0.25rem, 1vw, 1rem);
 }
 
 .text-cont p {
@@ -525,8 +512,8 @@ body.is-loading {
    Everything below is declared last on purpose. Media queries contribute zero
    specificity, so a `.hero { width: auto }` placed in the nav block at the top
    of this file would lose to `.hero { width: 60vw }` further down. Rules that
-   override an ID (#munichre, #northeastern, #whatsnext) repeat the ID, because
-   source order alone cannot beat 1-0-0.
+   override a station ID repeat the ID, because source order alone cannot beat
+   1-0-0.
    =========================================================================== */
 
 /* Off-mobile these wrappers must not exist for layout purposes, so the flex
@@ -569,6 +556,7 @@ body.is-loading {
     /* Flatten the intermediate wrappers so the leaves become grid items. */
     #munichre > .hero,
     #northeastern > .hero,
+    #capitalone > .hero,
     .overlay .text-cont {
         display: contents;
     }
@@ -582,7 +570,8 @@ body.is-loading {
        inert under `display: contents` but would double a section's height if
        that flattening were ever removed. */
     #munichre > .hero,
-    #northeastern > .hero {
+    #northeastern > .hero,
+    #capitalone > .hero {
         min-height: 0;
         width: auto;
     }
@@ -614,22 +603,16 @@ body.is-loading {
     /* --- stations: beat the 1-0-0 padding/max-width rules ------------------ */
     #munichre,
     #northeastern,
-    #whatsnext {
+    #capitalone {
         max-width: none;
         padding:
             0 calc(1.25rem + env(safe-area-inset-right))
             0 calc(1.25rem + env(safe-area-inset-left));
     }
 
-    #whatsnext .sec-top {
-        grid-area: 1 / 1 / 2 / -1;
-        justify-self: center;
-        text-align: center;
-    }
-
-    /* --- stations 1 and 2: the finale's composition ------------------------
+    /* --- station composition ---------------------------------------------
        Heading (with its logo) centred above the car, detail text centred
-       below, matching #whatsnext.
+       below.
 
        Four columns rather than `justify-content: center` on the existing two:
        .sec-bot spans 1 / -1, and centring a two-column grid would shrink the
@@ -637,7 +620,8 @@ body.is-loading {
        that width too. The 1fr spacers centre the pair while leaving the full
        content width intact for the row below. */
     #munichre,
-    #northeastern {
+    #northeastern,
+    #capitalone {
         grid-template-columns: 1fr auto minmax(0, auto) 1fr;
         /* the inherited gap would also apply either side of the 1fr spacers,
            so it is zeroed here and reinstated as the pair's own margin */
@@ -645,13 +629,15 @@ body.is-loading {
     }
 
     #munichre .img-cont,
-    #northeastern .img-cont {
+    #northeastern .img-cont,
+    #capitalone .img-cont {
         grid-area: 1 / 2 / 2 / 3;
         justify-self: end;
     }
 
     #munichre .sec-top,
-    #northeastern .sec-top {
+    #northeastern .sec-top,
+    #capitalone .sec-top {
         grid-area: 1 / 3 / 2 / 4;
         justify-self: start;
         margin-left: 0.875rem;
@@ -659,7 +645,7 @@ body.is-loading {
 
     #munichre .sec-bot,
     #northeastern .sec-bot,
-    #whatsnext .sec-bot {
+    #capitalone .sec-bot {
         text-align: center;
     }
 
@@ -722,7 +708,8 @@ body.is-loading {
     }
 
     #munichre .hero h1,
-    #northeastern .hero h1 {
+    #northeastern .hero h1,
+    #capitalone .hero h1 {
         font-size: clamp(1.625rem, 7.2vw, 2.125rem);
         line-height: 1.06;
         /* Cap the measure so the heading's grid track stays content-sized.
@@ -732,11 +719,6 @@ body.is-loading {
            leaves the logo+heading pair sitting left of centre, even though
            the TRACKS are centred correctly. */
         max-width: 12ch;
-    }
-
-    .whatsnext-title {
-        font-size: clamp(2.125rem, 10vw, 3rem);
-        line-height: 1;
     }
 
     .text-cont p,
@@ -749,10 +731,6 @@ body.is-loading {
 
     .sec-bot p:last-child {
         margin-bottom: 0;
-    }
-
-    .whatsnext-blurb {
-        color: var(--stone);
     }
 
     /* 38px is below the comfortable touch target. */
@@ -770,7 +748,8 @@ body.is-loading {
 
     /* Logos read better square than circle-cropped at this size. */
     #munichre .profile,
-    #northeastern .profile {
+    #northeastern .profile,
+    #capitalone .profile {
         border-radius: 6px;
         object-fit: contain;
         height: clamp(2.75rem, 13vw, 3.75rem);
@@ -891,47 +870,14 @@ body.is-loading {
     }
 
     #munichre,
-    #northeastern {
+    #northeastern,
+    #capitalone {
         padding-left: 14vw;
     }
 
     .hero {
         width: auto;
         padding: 0 6vw;
-    }
-}
-
-/* On desktop the 3D info card carries this copy, so the HTML duplicate is
-   hidden visually -- but kept in the accessibility tree, because text baked
-   into a canvas texture is invisible to a screen reader. On mobile the card is
-   not built at all and this becomes the visible copy. */
-.whatsnext-role,
-.whatsnext-blurb {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
-@media (max-width: 767px) {
-
-    .whatsnext-role,
-    .whatsnext-blurb {
-        position: static;
-        width: auto;
-        height: auto;
-        margin: 0 0 0.5rem;
-        overflow: visible;
-        clip-path: none;
-        white-space: normal;
-    }
-
-    .whatsnext-blurb {
-        margin-bottom: 0;
     }
 }
 
